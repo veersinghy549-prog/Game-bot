@@ -12,10 +12,18 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Unzip KeelBot.zip
+      - name: Unzip KeelBot
         run: |
+          set -e
           mkdir -p keelbot_src
-          unzip -o KeelBot.zip -d keelbot_src
+          ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Root folder mein koi .zip file nahi mili"
+            ls -la
+            exit 1
+          fi
+          echo "Using zip: $ZIP_FILE"
+          unzip -o "$ZIP_FILE" -d keelbot_src
           find keelbot_src -maxdepth 4
 
       - name: Set up JDK 17
@@ -24,9 +32,6 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -34,13 +39,21 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          set -e
           PROJECT_DIR=$(find keelbot_src -maxdepth 4 \( -name "settings.gradle" -o -name "settings.gradle.kts" \) -exec dirname {} \; | head -n 1)
-          echo "Project folder: $PROJECT_DIR"
           if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: settings.gradle nahi mila"
+            PROJECT_DIR=$(find keelbot_src -maxdepth 3 \( -name "build.gradle" -o -name "build.gradle.kts" \) -not -path "*/app/*" -exec dirname {} \; | head -n 1)
+          fi
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: Gradle project file nahi mili"
+            find keelbot_src -maxdepth 4
             exit 1
           fi
+          echo "Project folder: $PROJECT_DIR"
           cd "$PROJECT_DIR"
+          if [ -n "$ANDROID_HOME" ] && [ ! -f "local.properties" ]; then
+            echo "sdk.dir=$ANDROID_HOME" > local.properties
+          fi
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
             ./gradlew assembleDebug --stacktrace || gradle assembleDebug --stacktrace
@@ -53,3 +66,4 @@ jobs:
         with:
           name: KeelBot-debug-apk
           path: "**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
